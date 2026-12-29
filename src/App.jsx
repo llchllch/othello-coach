@@ -129,7 +129,7 @@ export default function App() {
       // Handle Android/iOS PWA share_target URL params
       const params = new URLSearchParams(window.location.search);
       const shared = params.get('text') || params.get('url') || params.get('title');
-      if (params.get('import') === 'share' && shared) {
+      if (shared) {
         setShareText(shared);
         setTab('import');
       }
