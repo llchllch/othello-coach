@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Home, Cpu, Target, BarChart3, Upload } from 'lucide-react';
+import { Home, Cpu, Target, BarChart3, Upload, Download } from 'lucide-react';
 import TodayView from './components/TodayView.jsx';
 import ReviewView from './components/ReviewView.jsx';
 import PuzzlesView from './components/PuzzlesView.jsx';
@@ -44,6 +44,32 @@ export default function App() {
   const [progress, setProgress] = useState(null);
   const [engineNotice, setEngineNotice] = useState(null);
   const [shareText, setShareText] = useState('');
+  const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try {
+      await installPrompt.userChoice;
+    } catch {
+      // ignore
+    }
+    setInstallPrompt(null);
+  };
 
   const workerRef = useRef(null);
   const reqIdRef = useRef(0);
@@ -275,9 +301,16 @@ export default function App() {
           </div>
           <span className="brand-title">OthelloCoach</span>
         </div>
-        <div className="player-chip">
-          <span>Quest</span>
-          <strong>{username || 'Player'}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {installPrompt && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleInstallClick}>
+              <Download size={13} /> Install
+            </button>
+          )}
+          <div className="player-chip">
+            <span>Quest</span>
+            <strong>{username || 'Player'}</strong>
+          </div>
         </div>
       </header>
 
