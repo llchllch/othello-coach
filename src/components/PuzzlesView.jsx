@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Target, CheckCircle2, XCircle, Eye, ArrowRight } from 'lucide-react';
 import Board from './Board.jsx';
+import LessonPanel from './LessonPanel.jsx';
 import { BLACK, WHITE, legalMoves, sqToCoord } from '../engine/bitboard.js';
 
 export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
@@ -122,6 +123,16 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
           </div>
         )}
 
+                {(feedback || reveal) && (
+          <LessonPanel
+            key={activePuzzle.id}
+            black={black}
+            white={white}
+            isBlack={mover === BLACK}
+            playedSq={activePuzzle.wrongSq}
+            bestSq={activePuzzle.bestSq}
+          />
+        )}
         <div className="gap-sm" style={{ marginTop: 12 }}>
           {!feedback && (
             <button type="button" className="btn" onClick={() => setReveal((r) => !r)}>
