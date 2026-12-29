@@ -1,0 +1,28 @@
+{
+  "name": "OthelloCoach — Quest Tracker & Engine",
+  "short_name": "OthelloCoach",
+  "description": "Mobile-first Othello Quest game tracker with built-in Othello Sensei WASM engine, tailored intermediate coaching, and spaced-repetition blunder puzzles.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111614",
+  "theme_color": "#111614",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./?import=share",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}
