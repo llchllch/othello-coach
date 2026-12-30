@@ -121,8 +121,10 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
   }
 
   const handleSquareClick = (sq) => {
-    if (feedback) return;
+    if (feedback || !activePuzzle) return;
     const solved = sq === activePuzzle.bestSq;
+    // Pin this puzzle so re-sorting duePuzzles after updating dueAt never jumps to the next puzzle
+    setSelectedId(activePuzzle.id);
     setFeedback({ solved, playedSq: sq });
     setBoardView('start');
     setLineStep(0);
@@ -294,6 +296,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
               type="button"
               className="btn"
               onClick={() => {
+                setSelectedId(activePuzzle.id);
                 setReveal((r) => !r);
                 setBoardView('start');
                 setLineStep(0);
