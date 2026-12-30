@@ -2,16 +2,14 @@
 // Runs pattern-based evaluation, opening book lookup, and continuous deepening right inside
 // OthelloCoach — zero external app switching required on Android.
 
-import { BLACK, WHITE, sqToCoord, replayGame, detectMoveThemes } from './bitboard.js';
+import { BLACK, WHITE, sqToCoord, replayGame, detectMoveThemes, legalMoves } from './bitboard.js';
 import { identifyOpening, getBookTip } from './openings.js';
 import { classifyLoss, lossToAccuracy } from './analyzer.js';
 
-// Convert Sensei square index (0 = H8, 63 = A1) to our bitboard index (0 = A1, 63 = H8)
+// Convert Sensei square index (0 = H8, 63 = A1, row-major) to our bitboard index (0 = A1, 63 = H8)
 export function senseiIdxToOurSq(senseiIdx) {
   if (senseiIdx < 0 || senseiIdx > 63) return -1;
-  const col = 7 - Math.floor(senseiIdx / 8);
-  const row = 7 - (senseiIdx % 8);
-  return row * 8 + col;
+  return 63 - senseiIdx;
 }
 
 class SenseiEngineService {
@@ -267,6 +265,10 @@ class SenseiEngineService {
       playedSeqParts.push(curr.moveCoord);
 
       const candidates = [];
+      const curP = curr.mover === BLACK ? prev.black : prev.white;
+      const curO = curr.mover === BLACK ? prev.white : prev.black;
+      const curLegalBB = legalMoves(curP, curO);
+
       for (const child of children || []) {
         // Sensei child.eval is from the child's side to move -> negate for current mover
         const moverEval = Math.round(-child.eval * 10) / 10;
@@ -275,7 +277,7 @@ class SenseiEngineService {
         const numMoves = child.num_moves || (child.moves ? child.moves.length : 0);
         for (let j = 0; j < numMoves; j++) {
           const ourSq = senseiIdxToOurSq(child.moves[j]);
-          if (ourSq >= 0) {
+          if (ourSq >= 0 && (curLegalBB & (1n << BigInt(ourSq))) !== 0n) {
             candidates.push({
               sq: ourSq,
               coord: sqToCoord(ourSq),

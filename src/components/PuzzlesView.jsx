@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   XCircle,
   Eye,
+  ArrowLeft,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -41,24 +42,45 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
   const dueCount = puzzles.filter((p) => (p.dueAt || 0) <= Date.now()).length;
   const showLesson = Boolean(feedback) || reveal;
 
+  // Validate activePuzzle.bestSq against actual legal moves so old saved Sensei-transposed puzzles never become impossible!
+  const validatedBest = useMemo(() => {
+    if (!activePuzzle) return { sq: -1, coord: '', repaired: false };
+    const black = BigInt(`0x${activePuzzle.blackHex}`);
+    const white = BigInt(`0x${activePuzzle.whiteHex}`);
+    const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
+    const legBB = legalMoves(mover === BLACK ? black : white, mover === BLACK ? white : black);
+    const savedLegal =
+      activePuzzle.bestSq >= 0 && (legBB & (1n << BigInt(activePuzzle.bestSq))) !== 0n;
+    if (savedLegal) {
+      return { sq: activePuzzle.bestSq, coord: sqToCoord(activePuzzle.bestSq), repaired: false };
+    }
+    // Auto-repair using bitboard engine
+    const pack = computeAllMoveEvalsAndLine(black, white, mover, activePuzzle.wrongSq, -1);
+    const top = pack.allOptions[0];
+    if (top) {
+      return { sq: top.sq, coord: top.coord, repaired: true };
+    }
+    return { sq: -1, coord: '', repaired: false };
+  }, [activePuzzle]);
+
   const lesson = useMemo(() => {
-    if (!activePuzzle) return null;
+    if (!activePuzzle || validatedBest.sq < 0) return null;
     const black = BigInt(`0x${activePuzzle.blackHex}`);
     const white = BigInt(`0x${activePuzzle.whiteHex}`);
     const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
     const compareWrongSq = feedback && !feedback.solved ? feedback.playedSq : activePuzzle.wrongSq;
-    return explainMoveComparison(black, white, mover, compareWrongSq, activePuzzle.bestSq);
-  }, [activePuzzle, feedback]);
+    return explainMoveComparison(black, white, mover, compareWrongSq, validatedBest.sq);
+  }, [activePuzzle, feedback, validatedBest.sq]);
 
   // Compute +/- scores for ALL legal options + playable follow-up lines when lesson is shown
   const evalPack = useMemo(() => {
-    if (!activePuzzle || !showLesson) return null;
+    if (!activePuzzle || !showLesson || validatedBest.sq < 0) return null;
     const black = BigInt(`0x${activePuzzle.blackHex}`);
     const white = BigInt(`0x${activePuzzle.whiteHex}`);
     const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
     const compareWrongSq = feedback && !feedback.solved ? feedback.playedSq : activePuzzle.wrongSq;
-    return computeAllMoveEvalsAndLine(black, white, mover, compareWrongSq, activePuzzle.bestSq);
-  }, [activePuzzle, showLesson, feedback]);
+    return computeAllMoveEvalsAndLine(black, white, mover, compareWrongSq, validatedBest.sq);
+  }, [activePuzzle, showLesson, feedback, validatedBest.sq]);
 
   if (!activePuzzle) {
     return (
@@ -114,7 +136,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
     }
   } else {
     wrongHighlight = feedback && !feedback.solved ? feedback.playedSq : reveal ? activePuzzle.wrongSq : -1;
-    bestHighlight = showLesson ? activePuzzle.bestSq : -1;
+    bestHighlight = showLesson ? validatedBest.sq : -1;
     if (showLesson && evalPack?.allOptions) {
       candidateEvals = evalPack.allOptions.map((o) => ({ sq: o.sq, discDiff: o.discDiff }));
     }
@@ -122,7 +144,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
 
   const handleSquareClick = (sq) => {
     if (feedback || !activePuzzle) return;
-    const solved = sq === activePuzzle.bestSq;
+    const solved = sq === validatedBest.sq;
     // Pin this puzzle so re-sorting duePuzzles after updating dueAt never jumps to the next puzzle
     setSelectedId(activePuzzle.id);
     setFeedback({ solved, playedSq: sq });
@@ -137,6 +159,20 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
     setReveal(false);
     setBoardView('start');
     setLineStep(0);
+  };
+
+  const handleRetry = () => {
+    setSelectedId(activePuzzle.id);
+    setFeedback(null);
+    setReveal(false);
+    setBoardView('start');
+    setLineStep(0);
+  };
+
+  const handlePrev = () => {
+    const idx = duePuzzles.findIndex((p) => p.id === activePuzzle.id);
+    const prev = duePuzzles[(idx - 1 + duePuzzles.length) % duePuzzles.length];
+    resetForPuzzle(prev ? prev.id : null);
   };
 
   const handleNext = () => {
@@ -203,7 +239,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
                   setLineStep(0);
                 }}
               >
-                Best Line ({activePuzzle.bestCoord})
+                Best Line ({validatedBest.coord})
               </button>
               <button
                 type="button"
@@ -279,22 +315,37 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, marginBottom: 3 }}>
               {feedback.solved ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
               {feedback.solved
-                ? `Nailed it! ${activePuzzle.bestCoord} is the top move.`
-                : `You tried ${sqToCoord(feedback.playedSq)}. Best was ${activePuzzle.bestCoord}.`}
+                ? `Nailed it! ${validatedBest.coord} is the top move.`
+                : `You tried ${sqToCoord(feedback.playedSq)}. Best was ${validatedBest.coord}.`}
             </div>
             <div style={{ fontSize: 12 }}>
               {feedback.solved
-                ? `Moved to Box ${Math.min(5, (activePuzzle.box || 1) + 1)}. Tap "Best Line (${activePuzzle.bestCoord})" above to step through how it develops.`
-                : `Kept in Box 1 so you'll practice it again soon. Compare both lines and read the Coach Breakdown below.`}
+                ? `Moved to Box ${Math.min(5, (activePuzzle.box || 1) + 1)}. Tap "Best Line (${validatedBest.coord})" above to step through how it develops.`
+                : `Kept in Box 1 so you'll practice it again soon. Compare both lines and read the Coach Breakdown below, or tap Reset to retry.`}
             </div>
           </div>
         )}
 
         <div className="gap-sm" style={{ marginTop: 12 }}>
-          {!feedback && (
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={handlePrev}
+            disabled={duePuzzles.length <= 1}
+            aria-label="Previous puzzle"
+            title="Previous puzzle"
+          >
+            <ArrowLeft size={15} />
+          </button>
+          {feedback ? (
+            <button type="button" className="btn" onClick={handleRetry} style={{ flex: 1 }}>
+              <RotateCcw size={14} /> Reset & Retry
+            </button>
+          ) : (
             <button
               type="button"
               className="btn"
+              style={{ flex: 1 }}
               onClick={() => {
                 setSelectedId(activePuzzle.id);
                 setReveal((r) => !r);
@@ -305,8 +356,8 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
               <Eye size={14} /> {reveal ? 'Hide Lesson' : 'Show +/- & Explain'}
             </button>
           )}
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleNext}>
-            Next Puzzle <ArrowRight size={14} />
+          <button type="button" className="btn btn-primary" onClick={handleNext} disabled={duePuzzles.length <= 1}>
+            Next <ArrowRight size={14} />
           </button>
         </div>
       </section>
