@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import Board from './Board.jsx';
 import EvalGraph from './EvalGraph.jsx';
+import CoachLessonCard from './CoachLessonCard.jsx';
 import { BLACK, replayGame, sqToCoord } from '../engine/bitboard.js';
 import { identifyOpening } from '../engine/openings.js';
+import { explainMoveComparison } from '../engine/coachExplain.js';
 
 const TAG_META = {
   best: { label: 'Best', color: 'var(--tag-best)' },
@@ -245,32 +247,70 @@ export default function ReviewView({
         </div>
       </section>
 
-      {/* Move Callout */}
+      {/* Move Callout + Coach Breakdown */}
       {moveEval && (
-        <section className="surface" style={{ padding: 12 }}>
-          <div className="flex-between">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className={`pill pill-${moveEval.tag}`}>{TAG_META[moveEval.tag]?.label}</span>
-              <strong className="mono" style={{ fontSize: 14 }}>
-                {moveEval.ply}. {moveEval.moveCoord}
-              </strong>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {moveEval.mover === BLACK ? 'Black' : 'White'}
-                {moveEval.isPlayer ? ' (You)' : ''}
+        <>
+          <section className="surface" style={{ padding: 12 }}>
+            <div className="flex-between">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className={`pill pill-${moveEval.tag}`}>{TAG_META[moveEval.tag]?.label}</span>
+                <strong className="mono" style={{ fontSize: 14 }}>
+                  {moveEval.ply}. {moveEval.moveCoord}
+                </strong>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {moveEval.mover === BLACK ? 'Black' : 'White'}
+                  {moveEval.isPlayer ? ' (You)' : ''}
+                </span>
+              </div>
+              <span className="mono" style={{ fontSize: 12.5, color: moveEval.loss > 0 ? TAG_META[moveEval.tag]?.color : 'var(--accent)' }}>
+                {moveEval.loss > 0 ? `-${moveEval.loss} discs` : 'Optimal'}
               </span>
             </div>
-            <span className="mono" style={{ fontSize: 12.5, color: moveEval.loss > 0 ? TAG_META[moveEval.tag]?.color : 'var(--accent)' }}>
-              {moveEval.loss > 0 ? `-${moveEval.loss} discs` : 'Optimal'}
-            </span>
-          </div>
-          {moveEval.bestSq >= 0 && moveEval.bestSq !== moveEval.moveSq && (
-            <p className="habit-body" style={{ marginTop: 6 }}>
-              Engine preferred <strong className="mono" style={{ color: 'var(--accent)' }}>{moveEval.bestCoord}</strong> ({moveEval.bestMoverEval > 0 ? `+${moveEval.bestMoverEval}` : moveEval.bestMoverEval}
-              {moveEval.isExact ? ' exact' : ` d${moveEval.depth}`}).
-              {moveEval.themes?.length > 0 && ` Theme: ${moveEval.themes.join(', ')}.`}
-            </p>
-          )}
-        </section>
+            {moveEval.bestSq >= 0 && moveEval.bestSq !== moveEval.moveSq && (
+              <p className="habit-body" style={{ marginTop: 6 }}>
+                Engine preferred <strong className="mono" style={{ color: 'var(--accent)' }}>{moveEval.bestCoord}</strong> ({moveEval.bestMoverEval > 0 ? `+${moveEval.bestMoverEval}` : moveEval.bestMoverEval}
+                {moveEval.isExact ? ' exact' : ` d${moveEval.depth}`}).
+              </p>
+            )}
+          </section>
+
+          {ply > 0 &&
+            moveEval.bestSq >= 0 &&
+            moveEval.bestSq !== moveEval.moveSq &&
+            moveEval.loss >= 2 && (() => {
+              const lesson = explainMoveComparison(
+                states[ply - 1].black,
+                states[ply - 1].white,
+                moveEval.mover,
+                moveEval.moveSq,
+                moveEval.bestSq
+              );
+              const bestScore = moveEval.candidates?.[0]?.discDiff ?? moveEval.bestMoverEval ?? 0;
+              const opts = (moveEval.candidates || []).map((c, idx) => {
+                const dd = Math.round(c.discDiff * 2) / 2;
+                const loss = Math.max(0, Math.round((bestScore - dd) * 2) / 2);
+                const tag = loss <= 0.5 ? 'best' : loss <= 2.5 ? 'good' : loss <= 5.5 ? 'inaccuracy' : loss <= 10 ? 'mistake' : 'blunder';
+                return {
+                  rank: idx + 1,
+                  sq: c.sq,
+                  coord: c.coord,
+                  discDiff: dd,
+                  loss,
+                  tag,
+                  isExact: Boolean(c.isExact || moveEval.isExact),
+                  isBest: c.sq === moveEval.bestSq || idx === 0,
+                  isPlayed: c.sq === moveEval.moveSq,
+                };
+              });
+              return (
+                <CoachLessonCard
+                  lesson={lesson}
+                  loss={moveEval.loss}
+                  allOptions={opts.length ? opts : null}
+                />
+              );
+            })()}
+        </>
       )}
 
       {/* Eval Graph & Summary */}

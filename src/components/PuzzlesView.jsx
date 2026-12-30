@@ -1,18 +1,32 @@
 import React, { useMemo, useState } from 'react';
-import { Target, CheckCircle2, XCircle, Eye, ArrowRight } from 'lucide-react';
+import {
+  Target,
+  CheckCircle2,
+  XCircle,
+  Eye,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+} from 'lucide-react';
 import Board from './Board.jsx';
-import LessonPanel from './LessonPanel.jsx';
+import CoachLessonCard from './CoachLessonCard.jsx';
 import { BLACK, WHITE, legalMoves, sqToCoord } from '../engine/bitboard.js';
+import {
+  explainMoveComparison,
+  computeAllMoveEvalsAndLine,
+} from '../engine/coachExplain.js';
 
 export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
   const [selectedId, setSelectedId] = useState(null);
   const [feedback, setFeedback] = useState(null); // { solved, playedSq }
   const [reveal, setReveal] = useState(false);
+  const [boardView, setBoardView] = useState('start'); // 'start' | 'wrong' | 'best'
+  const [lineStep, setLineStep] = useState(0);
 
   const duePuzzles = useMemo(
     () =>
-      [...puzzles]
-        .sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0) || (b.loss || 0) - (a.loss || 0)),
+      [...puzzles].sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0) || (b.loss || 0) - (a.loss || 0)),
     [puzzles]
   );
 
@@ -25,6 +39,26 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
   }, [duePuzzles, selectedId]);
 
   const dueCount = puzzles.filter((p) => (p.dueAt || 0) <= Date.now()).length;
+  const showLesson = Boolean(feedback) || reveal;
+
+  const lesson = useMemo(() => {
+    if (!activePuzzle) return null;
+    const black = BigInt(`0x${activePuzzle.blackHex}`);
+    const white = BigInt(`0x${activePuzzle.whiteHex}`);
+    const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
+    const compareWrongSq = feedback && !feedback.solved ? feedback.playedSq : activePuzzle.wrongSq;
+    return explainMoveComparison(black, white, mover, compareWrongSq, activePuzzle.bestSq);
+  }, [activePuzzle, feedback]);
+
+  // Compute +/- scores for ALL legal options + playable follow-up lines when lesson is shown
+  const evalPack = useMemo(() => {
+    if (!activePuzzle || !showLesson) return null;
+    const black = BigInt(`0x${activePuzzle.blackHex}`);
+    const white = BigInt(`0x${activePuzzle.whiteHex}`);
+    const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
+    const compareWrongSq = feedback && !feedback.solved ? feedback.playedSq : activePuzzle.wrongSq;
+    return computeAllMoveEvalsAndLine(black, white, mover, compareWrongSq, activePuzzle.bestSq);
+  }, [activePuzzle, showLesson, feedback]);
 
   if (!activePuzzle) {
     return (
@@ -32,7 +66,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
         <Target size={32} color="var(--accent)" style={{ margin: '0 auto' }} />
         <h3>No blunder puzzles yet</h3>
         <p>
-          Analyze any game in <strong>Review</strong> and your real mistakes & blunders will automatically become spaced-repetition drills here.
+          Analyze any game in <strong>Review</strong> and your real mistakes & blunders will automatically become spaced-repetition drills with full teacher explanations here.
         </p>
         <button type="button" className="btn btn-primary" onClick={() => onNavigate('review')}>
           Go to Game Review
@@ -44,31 +78,81 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
   const black = BigInt(`0x${activePuzzle.blackHex}`);
   const white = BigInt(`0x${activePuzzle.whiteHex}`);
   const mover = activePuzzle.playerColor === 'B' ? BLACK : WHITE;
-  const legBB = legalMoves(mover === BLACK ? black : white, mover === BLACK ? white : black);
+
+  // Choose which board state to display
+  const activeLine =
+    boardView === 'best'
+      ? evalPack?.bestLine || []
+      : boardView === 'wrong'
+        ? evalPack?.wrongLine || []
+        : [];
+  const clampedStep = Math.max(0, Math.min(activeLine.length - 1, lineStep));
+  const stepObj = activeLine[clampedStep] || null;
+
+  let displayBlack = black;
+  let displayWhite = white;
+  let displayLegal = legalMoves(mover === BLACK ? black : white, mover === BLACK ? white : black);
+  let displayLast = -1;
+  let displayFlipped = 0n;
+  let bestHighlight = -1;
+  let wrongHighlight = -1;
+  let candidateEvals = null;
+
+  if (showLesson && boardView !== 'start' && stepObj) {
+    displayBlack = stepObj.black;
+    displayWhite = stepObj.white;
+    const nextMover = -stepObj.mover;
+    displayLegal = legalMoves(
+      nextMover === BLACK ? displayBlack : displayWhite,
+      nextMover === BLACK ? displayWhite : displayBlack
+    );
+    displayLast = stepObj.sq;
+    displayFlipped = stepObj.flippedBB;
+    if (clampedStep === 0) {
+      if (boardView === 'best') bestHighlight = stepObj.sq;
+      else wrongHighlight = stepObj.sq;
+    }
+  } else {
+    wrongHighlight = feedback && !feedback.solved ? feedback.playedSq : reveal ? activePuzzle.wrongSq : -1;
+    bestHighlight = showLesson ? activePuzzle.bestSq : -1;
+    if (showLesson && evalPack?.allOptions) {
+      candidateEvals = evalPack.allOptions.map((o) => ({ sq: o.sq, discDiff: o.discDiff }));
+    }
+  }
 
   const handleSquareClick = (sq) => {
     if (feedback) return;
     const solved = sq === activePuzzle.bestSq;
     setFeedback({ solved, playedSq: sq });
+    setBoardView('start');
+    setLineStep(0);
     onAnswerPuzzle(activePuzzle, solved);
+  };
+
+  const resetForPuzzle = (id) => {
+    setSelectedId(id);
+    setFeedback(null);
+    setReveal(false);
+    setBoardView('start');
+    setLineStep(0);
   };
 
   const handleNext = () => {
     const idx = duePuzzles.findIndex((p) => p.id === activePuzzle.id);
     const next = duePuzzles[(idx + 1) % duePuzzles.length];
-    setSelectedId(next ? next.id : null);
-    setFeedback(null);
-    setReveal(false);
+    resetForPuzzle(next ? next.id : null);
   };
 
-  const wrongHighlight = feedback && !feedback.solved ? feedback.playedSq : reveal ? activePuzzle.wrongSq : -1;
-  const bestHighlight = feedback?.solved || reveal ? activePuzzle.bestSq : -1;
+  const handleSelectLineStep = (which, idx) => {
+    setBoardView(which);
+    setLineStep(idx);
+  };
 
   return (
     <>
       <div className="flex-between">
         <div>
-          <h1 style={{ fontSize: 19, margin: 0, letterSpacing: '-0.02em' }}>Blunder Drills</h1>
+          <h1 style={{ fontSize: 19, margin: 0, letterSpacing: '-0.02em' }}>Coaching Drills</h1>
           <p className="section-sub">
             {dueCount} due · {puzzles.length} total from your games
           </p>
@@ -93,50 +177,129 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
         </div>
 
         <p className="habit-body" style={{ marginBottom: 10 }}>
-          In your real game you played <strong className="mono">{activePuzzle.wrongCoord}</strong>. Tap a better move on the board.
-          {activePuzzle.themes?.length > 0 && ` Focus: ${activePuzzle.themes.join(', ')}.`}
+          In your real game you played <strong className="mono">{activePuzzle.wrongCoord}</strong>. Tap a better move — then view <strong>+/- scores for every option</strong> and step through how both lines develop.
         </p>
 
+        {showLesson && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+            <div className="segmented" role="tablist" aria-label="Compare board positions">
+              <button
+                type="button"
+                className={`seg-btn ${boardView === 'start' ? 'active' : ''}`}
+                onClick={() => {
+                  setBoardView('start');
+                  setLineStep(0);
+                }}
+              >
+                All +/-
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${boardView === 'best' ? 'active' : ''}`}
+                onClick={() => {
+                  setBoardView('best');
+                  setLineStep(0);
+                }}
+              >
+                Best Line ({activePuzzle.bestCoord})
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${boardView === 'wrong' ? 'active' : ''}`}
+                onClick={() => {
+                  setBoardView('wrong');
+                  setLineStep(0);
+                }}
+              >
+                After {lesson?.wrong?.coord || activePuzzle.wrongCoord}
+              </button>
+            </div>
+          </div>
+        )}
+
         <Board
-          black={black}
-          white={white}
-          legalBB={legBB}
+          black={displayBlack}
+          white={displayWhite}
+          legalBB={displayLegal}
+          lastMoveSq={displayLast}
+          flippedBB={displayFlipped}
           bestMoveSq={bestHighlight}
           wrongMoveSq={wrongHighlight}
-          showLegal={!feedback}
-          onSquareClick={feedback ? null : handleSquareClick}
+          candidateEvals={candidateEvals}
+          showLegal={true}
+          onSquareClick={feedback || boardView !== 'start' ? null : handleSquareClick}
         />
+
+        {/* Interactive follow-up line stepper */}
+        {showLesson && boardView !== 'start' && activeLine.length > 0 && stepObj && (
+          <div className="banner" style={{ marginTop: 10 }}>
+            <div className="flex-between" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>
+                {boardView === 'best' ? 'Best Continuation' : 'After Your Move'} · Step {clampedStep + 1}/{activeLine.length}
+              </span>
+              <span className="mono" style={{ fontSize: 12, color: boardView === 'best' ? 'var(--accent)' : 'var(--tag-blunder)' }}>
+                {stepObj.mover === BLACK ? 'Black' : 'White'}: {stepObj.coord}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{stepObj.note}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setLineStep(0)}
+                disabled={clampedStep === 0}
+                aria-label="Reset line"
+              >
+                <RotateCcw size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setLineStep((s) => Math.max(0, s - 1))}
+                disabled={clampedStep === 0}
+              >
+                <ChevronLeft size={14} /> Prev
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => setLineStep((s) => Math.min(activeLine.length - 1, s + 1))}
+                disabled={clampedStep >= activeLine.length - 1}
+              >
+                Next Move <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {feedback && (
           <div className={`banner ${feedback.solved ? 'success' : 'error'}`} style={{ marginTop: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, marginBottom: 3 }}>
               {feedback.solved ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
               {feedback.solved
-                ? `Nailed it! ${activePuzzle.bestCoord} is the engine's top move.`
-                : `You played ${sqToCoord(feedback.playedSq)}. Best was ${activePuzzle.bestCoord}.`}
+                ? `Nailed it! ${activePuzzle.bestCoord} is the top move.`
+                : `You tried ${sqToCoord(feedback.playedSq)}. Best was ${activePuzzle.bestCoord}.`}
             </div>
             <div style={{ fontSize: 12 }}>
               {feedback.solved
-                ? `Moved to spaced-repetition Box ${Math.min(5, (activePuzzle.box || 1) + 1)}.`
-                : `This puzzle stays in Box 1 so you'll see it again soon.`}
+                ? `Moved to Box ${Math.min(5, (activePuzzle.box || 1) + 1)}. Tap "Best Line (${activePuzzle.bestCoord})" above to step through how it develops.`
+                : `Kept in Box 1 so you'll practice it again soon. Compare both lines and read the Coach Breakdown below.`}
             </div>
           </div>
         )}
 
-                {(feedback || reveal) && (
-          <LessonPanel
-            key={activePuzzle.id}
-            black={black}
-            white={white}
-            isBlack={mover === BLACK}
-            playedSq={activePuzzle.wrongSq}
-            bestSq={activePuzzle.bestSq}
-          />
-        )}
         <div className="gap-sm" style={{ marginTop: 12 }}>
           {!feedback && (
-            <button type="button" className="btn" onClick={() => setReveal((r) => !r)}>
-              <Eye size={14} /> {reveal ? 'Hide Hint' : 'Reveal Best Move'}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setReveal((r) => !r);
+                setBoardView('start');
+                setLineStep(0);
+              }}
+            >
+              <Eye size={14} /> {reveal ? 'Hide Lesson' : 'Show +/- & Explain'}
             </button>
           )}
           <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={handleNext}>
@@ -144,6 +307,18 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
           </button>
         </div>
       </section>
+
+      {/* Full Teacher-Style Coaching Breakdown */}
+      {showLesson && lesson && (
+        <CoachLessonCard
+          lesson={lesson}
+          loss={activePuzzle.loss}
+          allOptions={evalPack?.allOptions || null}
+          bestLine={evalPack?.bestLine || null}
+          wrongLine={evalPack?.wrongLine || null}
+          onSelectLineStep={handleSelectLineStep}
+        />
+      )}
 
       {/* Queue Preview */}
       <section className="surface" style={{ padding: 12 }}>
@@ -156,11 +331,7 @@ export default function PuzzlesView({ puzzles, onAnswerPuzzle, onNavigate }) {
               key={p.id}
               type="button"
               className={`game-row ${p.id === activePuzzle.id ? 'selected' : ''}`}
-              onClick={() => {
-                setSelectedId(p.id);
-                setFeedback(null);
-                setReveal(false);
-              }}
+              onClick={() => resetForPuzzle(p.id)}
             >
               <div className="game-meta">
                 <span className={`disc-badge ${p.playerColor}`} />
