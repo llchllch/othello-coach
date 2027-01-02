@@ -140,8 +140,15 @@ export function analyzeGameWithEngine(game, engine, mode = 'fast', onProgress = 
       isExact: result.isExact,
     });
 
-    // Extract puzzle if user made a Mistake or Blunder
-    if (isPlayer && (tag === 'mistake' || tag === 'blunder') && result.bestMove >= 0 && result.bestMove !== curr.moveSq) {
+    // Extract puzzle if user made a Mistake or Blunder in a winnable/competitive position
+    // (skip positions where every legal move is already hopelessly negative)
+    if (
+      isPlayer &&
+      (tag === 'mistake' || tag === 'blunder') &&
+      bestDiff >= -2 &&
+      result.bestMove >= 0 &&
+      result.bestMove !== curr.moveSq
+    ) {
       puzzles.push({
         id: `${game.id}-p${i}`,
         gameId: game.id,

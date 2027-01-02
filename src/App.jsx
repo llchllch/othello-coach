@@ -349,6 +349,8 @@ export default function App() {
             {tab === 'puzzles' && (
               <PuzzlesView
                 puzzles={puzzles}
+                games={games}
+                analysisMap={analysisMap}
                 onAnswerPuzzle={handleAnswerPuzzle}
                 onNavigate={setTab}
               />

@@ -352,7 +352,14 @@ class SenseiEngineService {
         isExact: top.isExact,
       });
 
-      if (isPlayer && (tag === 'mistake' || tag === 'blunder') && top.sq >= 0 && top.sq !== curr.moveSq) {
+      // Focus drills on winnable/turning-point positions where a positive or close line still exists
+      if (
+        isPlayer &&
+        (tag === 'mistake' || tag === 'blunder') &&
+        bestDiff >= -2 &&
+        top.sq >= 0 &&
+        top.sq !== curr.moveSq
+      ) {
         puzzles.push({
           id: `${game.id}-p${i}`,
           gameId: game.id,

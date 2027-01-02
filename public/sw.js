@@ -1,4 +1,4 @@
-const CACHE_NAME = 'othellocoach-v8';
+const CACHE_NAME = 'othellocoach-v9';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
