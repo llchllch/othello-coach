@@ -13,6 +13,7 @@ export default function TodayView({
   onNavigate,
   isAnalyzing,
   onAnalyzeLatest,
+  onAnalyzeAll,
 }) {
   const filteredGames = filterGamesByTimeControl(games, timeControl);
   const brief = buildDailyCoachingBrief(filteredGames, analysisMap, puzzles);
@@ -23,7 +24,8 @@ export default function TodayView({
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0))
     .slice(0, 6);
 
-  const hasUnanalyzed = recentGames.some((g) => !analysisMap[g.id]);
+  const unanalyzedCount = games.filter((g) => !analysisMap[g.id]).length;
+  const hasUnanalyzed = unanalyzedCount > 0;
   const sampleCount = games.filter((g) => g.isSample).length;
 
   return (
@@ -96,14 +98,26 @@ export default function TodayView({
             <h2 className="section-title">Today’s Focus</h2>
           </div>
           {hasUnanalyzed && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onAnalyzeLatest}
-              disabled={isAnalyzing}
-            >
-              <Zap size={13} /> {isAnalyzing ? 'Analyzing…' : 'Review Latest'}
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {unanalyzedCount > 1 && onAnalyzeAll && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={onAnalyzeAll}
+                  disabled={isAnalyzing}
+                >
+                  <Zap size={13} /> {isAnalyzing ? 'Analyzing…' : `Analyze All (${unanalyzedCount})`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={onAnalyzeLatest}
+                disabled={isAnalyzing}
+              >
+                {isAnalyzing ? '…' : 'Review Latest'}
+              </button>
+            </div>
           )}
         </div>
         <div className="habit-list">

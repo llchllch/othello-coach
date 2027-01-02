@@ -286,6 +286,16 @@ export default function App() {
     }
   };
 
+  const handleAnalyzeAll = async () => {
+    const pending = games.filter((g) => !analysisMap[g.id]);
+    if (pending.length === 0 || isAnalyzing) return;
+    setTab('review');
+    for (const g of pending) {
+      setSelectedGameId(g.id);
+      await analyzeGame(g, 'sensei');
+    }
+  };
+
   const duePuzzlesCount = puzzles.filter((p) => (p.dueAt || 0) <= Date.now()).length;
   const sampleCount = games.filter((g) => g.isSample).length;
 
@@ -330,6 +340,7 @@ export default function App() {
                 onNavigate={setTab}
                 isAnalyzing={isAnalyzing}
                 onAnalyzeLatest={handleAnalyzeLatest}
+                onAnalyzeAll={handleAnalyzeAll}
               />
             )}
             {tab === 'review' && (
